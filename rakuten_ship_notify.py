@@ -40,7 +40,7 @@ DRY_RUN = os.environ.get("DRY_RUN", "true").lower() == "true"
 LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "3"))  # 当日を含め何日分（ship_time基準）を対象にするか
 # created_time（注文日）の検索範囲。発送はたいてい注文の数日〜数週間後になるため、
 # LOOKBACK_DAYSより広めに取る必要がある
-CREATED_TIME_LOOKBACK_DAYS = int(os.environ.get("CREATED_TIME_LOOKBACK_DAYS", "21"))
+CREATED_TIME_LOOKBACK_DAYS = int(os.environ.get("CREATED_TIME_LOOKBACK_DAYS", "45"))
 # テスト用：指定した場合、この注文番号だけを対象にする（カンマ区切りで複数可）
 ONLY_ORDER_NUMBERS = {
     s.strip() for s in os.environ.get("ONLY_ORDER_NUMBERS", "").split(",") if s.strip()

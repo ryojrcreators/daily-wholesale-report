@@ -30,6 +30,8 @@ LABEL_CODE = "コード"
 LABEL_PERIOD = "有効期限"
 URL_PREFIX = "https://coupon.rakuten.co.jp/getCoupon"
 PERIOD_RE = re.compile(r"^\d{4}/\d{2}/\d{2} \d{2}:\d{2}〜\d{4}/\d{2}/\d{2} \d{2}:\d{2}$")
+# 早見表の下にある注記「※ 有効期限はすべて共通：2026/10/01 00:00〜2026/11/30 23:59」（2026-12-11に更新漏れが判明）
+NOTE_PREFIX = "※ 有効期限はすべて共通："
 
 
 def doc_id() -> str:
@@ -185,6 +187,15 @@ def update_review_coupon_doc(updates: list, dry_run: bool = False) -> dict:
     paras = flatten_paragraphs(doc)
     edits, problems = plan_edits(paras, updates)
     ok_names = len(updates) - len(problems)
+
+    # 早見表の下の「有効期限はすべて共通」の注記も、新しい期間に書き換える（1クーポンでも更新できた場合）
+    if edits and updates:
+        new_period = format_period(updates[0]["start"], updates[0]["end"])
+        for p in paras:
+            t = p["text"].strip()
+            if t.startswith(NOTE_PREFIX) and PERIOD_RE.match(t[len(NOTE_PREFIX):].strip()):
+                if t[len(NOTE_PREFIX):].strip() != new_period:
+                    edits.append({"para": p, "new_text": NOTE_PREFIX + new_period, "style": p["style"]})
 
     if edits and not dry_run:
         body = {

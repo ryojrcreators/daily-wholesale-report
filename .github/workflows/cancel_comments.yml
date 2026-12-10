@@ -1,0 +1,34 @@
+name: キャンセルコメント → CS返金報告
+
+# 手動実行のみ。既定はドライラン。
+on:
+  workflow_dispatch:
+    inputs:
+      target_month:
+        description: '対象月（例 2026-10）。comments/ に同名のJSONが必要'
+        required: true
+      write:
+        description: '実際にシートへ書き込む（オフならドライラン）'
+        type: boolean
+        default: false
+      overwrite:
+        description: 'すでに入力があるセルも上書きする'
+        type: boolean
+        default: false
+
+jobs:
+  comments:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install gspread==6.1.2 google-auth==2.29.0
+      - env:
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS }}
+          SALES_KPI_SPREADSHEET_ID: ${{ secrets.SALES_KPI_SPREADSHEET_ID }}
+          TARGET_MONTH: ${{ inputs.target_month }}
+          WRITE: ${{ inputs.write && '1' || '0' }}
+          OVERWRITE: ${{ inputs.overwrite && '1' || '0' }}
+        run: python -u cancel_comments.py

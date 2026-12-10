@@ -1,6 +1,7 @@
 import os
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 from urllib.parse import quote
 
@@ -143,6 +144,31 @@ def verify_template_shop(selected_label: str, config: dict) -> bool:
 # メイン処理
 # ============================================================
 
+# 1回の実行で自動送信するメールの総数の上限（暴走時の被害を抑える歯止め）
+MAX_SENDS_PER_RUN = 30
+
+
+def set_status(page, edit_href: str, status_value: str):
+    """ケース編集画面でStatusを変更して保存する。
+
+    2026-12-10：Follow Up欄は必須（required）だが、空のまま作られたケースがある。
+    空だとブラウザの必須チェックで保存が止まり、Statusが変わらないままになる
+    （report_delay.pyで、同じケースに同じメールを3,000通以上送る事故が起きた）。
+    空なら、他のケースと同じ形式（例: 12/10/26, 12:00 AM）で今日（LA時間）の日付を入れてから保存する。
+    """
+    page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
+    page.select_option('#case-status-id', status_value)
+    if page.query_selector('#follow-up'):
+        follow_up = page.eval_on_selector('#follow-up', 'el => el.value')
+        if not follow_up.strip():
+            today_la = datetime.now(ZoneInfo("America/Los_Angeles"))
+            value = f"{today_la.month}/{today_la.day}/{today_la.strftime('%y')}, 12:00 AM"
+            page.fill('#follow-up', value)
+            print(f"  Follow Up欄が空だったため入力: {value}")
+    page.click('button[type="submit"]')
+    page.wait_for_load_state("networkidle")
+
+
 def process_japan_custom():
     processed = 0
     skipped   = 0
@@ -173,6 +199,11 @@ def process_japan_custom():
             f"{BASE_URL}/case-orders/cs-index?case_status_id={STATUS_NEW}&case_type_id={CASE_TYPE_JAPAN_CUSTOM}",
             wait_until="networkidle"
         )
+
+        # 同じ実行内で同じケースを2回処理しない／Statusが変わらなければ即停止／送信数に上限
+        handled_case_ids = set()
+        sent_count = 0
+        aborted = False
 
         while True:
             page.wait_for_timeout(1500)
@@ -337,12 +368,22 @@ def process_japan_custom():
                         print(f"  → メール送信結果不明（要確認）")
                         errors.append(f"Case {case_id}: 送信結果不明")
 
-                    # Step 4: Status を In-Progress に変更
+                    sent_count += 1
+                    handled_case_ids.add(case_id)
+
+                    # Step 4: Status を Awaiting Customer Response に変更
+                    set_status(page, edit_href, STATUS_AWAITING_CUSTOMER)
+
+                    # 本当に変わったか、ケース画面を開き直して確認する（変わっていなければ即停止）
                     page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
-                    page.select_option('#case-status-id', STATUS_AWAITING_CUSTOMER)
-                    page.click('button[type="submit"]')
-                    page.wait_for_load_state("networkidle")
-                    print(f"  → Status: Awaiting Customer Response 完了 ✓")
+                    actual_status = page.eval_on_selector('#case-status-id', 'el => el.value')
+                    if actual_status != STATUS_AWAITING_CUSTOMER:
+                        print(f"  → ❌ Statusを変更できませんでした（現在の値={actual_status!r}）→ 重複送信を防ぐため停止します")
+                        errors.append(f"Case {case_id}: Statusを変更できず停止（メールは1通送信済み）")
+                        aborted = True
+                        processed += 1
+                        break
+                    print(f"  → Status: Awaiting Customer Response 完了 ✓（確認済み）")
 
                     processed += 1
                     processed_this_page += 1
@@ -354,7 +395,7 @@ def process_japan_custom():
 
             # 処理済みケースはNewから消えるため、常に同じURLを再読み込み
             # 今回のループで1件も処理できなければ終了（無限ループ防止）
-            if processed_this_page == 0:
+            if processed_this_page == 0 or aborted:
                 break
             page.goto(
                 f"{BASE_URL}/case-orders/cs-index?case_status_id={STATUS_NEW}&case_type_id={CASE_TYPE_JAPAN_CUSTOM}",

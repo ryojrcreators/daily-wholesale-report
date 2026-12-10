@@ -41,6 +41,9 @@ CW_ROOM_ID = "83994351"
 CW_CS_ASSIGNEE_ID = "7610335"
 CW_CS_MENTION = "[To:7610335]Saori Otaniさん"
 
+# 1回の実行で自動送信するメールの総数の上限（通常は1回数件。暴走時の被害を抑える歯止め）
+MAX_SENDS_PER_RUN = 30
+
 TEMPLATE_170 = "170"
 TEMPLATE_108 = "108"
 TEMPLATE_107 = "107"
@@ -428,6 +431,15 @@ def process_report_delays():
             wait_until="networkidle"
         )
 
+        # 2026-12-10、ケース163453に同じメールが1,133通送られた事故を受けて追加。
+        # ステータスをIn-Progressに変えたつもりでも「新規」一覧に残り続け、同じケースを
+        # 何度も処理していた。①同じ実行内で同じケースは1回しか処理しない、
+        # ②ステータスが本当に変わったか確認し、変わっていなければ即停止して知らせる、
+        # ③1回の実行で送るメールの総数に上限を置く、の3重の歯止めにする。
+        handled_case_ids = set()
+        sent_count = 0
+        aborted = False
+
         while True:
             page.wait_for_timeout(1500)
             processed_this_page = 0
@@ -480,6 +492,17 @@ def process_report_delays():
                 edit_href    = case["edit_href"]
 
                 print(f"\n--- Case {case_id} / {shop_name} / {mask_order(order_number)} ---")
+
+                if case_id in handled_case_ids:
+                    print("  → 今回の実行ですでに処理済みのケースが一覧に残っています → 再処理せず停止します")
+                    errors.append(f"Case {case_id}: 処理後もNewの一覧に残っているため停止（同じメールの重複送信を防止）")
+                    aborted = True
+                    break
+                if sent_count >= MAX_SENDS_PER_RUN:
+                    print(f"  → 1回の実行の送信上限（{MAX_SENDS_PER_RUN}通）に達したため停止します")
+                    errors.append(f"送信上限（{MAX_SENDS_PER_RUN}通）に達したため停止")
+                    aborted = True
+                    break
 
                 shop_config = get_shop_config(shop_name)
                 if shop_config is None:
@@ -575,7 +598,9 @@ def process_report_delays():
                         page.click('button[type="submit"]')
                         page.wait_for_load_state("networkidle")
                         print(f"  → Status: In-Progress 完了")
+                        handled_case_ids.add(case_id)
                         processed += 1
+                        processed_this_page += 1
                         continue
 
                     # Step 4: テンプレート選択
@@ -657,13 +682,25 @@ def process_report_delays():
                     else:
                         print(f"  → メール送信結果不明（要確認）")
                         errors.append(f"Case {case_id}: 送信結果不明")
+                    sent_count += 1
+                    handled_case_ids.add(case_id)
 
                     # Step 6: Status を In-Progress に変更
                     page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
                     page.select_option('#case-status-id', STATUS_IN_PROGRESS)
                     page.click('button[type="submit"]')
                     page.wait_for_load_state("networkidle")
-                    print(f"  → Status: In-Progress 完了 ✓")
+
+                    # 本当に変わったか、ケース画面を開き直して確認する（変わっていなければ即停止）
+                    page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
+                    actual_status = page.eval_on_selector('#case-status-id', 'el => el.value')
+                    if actual_status != STATUS_IN_PROGRESS:
+                        print(f"  → ❌ Statusを変更できませんでした（現在の値={actual_status!r}）→ 重複送信を防ぐため停止します")
+                        errors.append(f"Case {case_id}: Statusを変更できず停止（メールは1通送信済み）")
+                        aborted = True
+                        processed += 1
+                        break
+                    print(f"  → Status: In-Progress 完了 ✓（確認済み）")
 
                     processed += 1
                     processed_this_page += 1
@@ -675,7 +712,7 @@ def process_report_delays():
 
             # 処理済みケースはNewから消えるため、常に同じURLを再読み込み
             # 今回のループで1件も処理できなければ終了（無限ループ防止）
-            if processed_this_page == 0:
+            if processed_this_page == 0 or aborted:
                 break
             page.goto(
                 f"{BASE_URL}/case-orders/cs-index?case_status_id={STATUS_NEW}&case_type_id={CASE_TYPE_REPORT_DELAY}",
@@ -699,6 +736,19 @@ def process_report_delays():
         print(f"エラー: {len(errors)}件")
         for e in errors:
             print(f"  - {e}")
+    if aborted:
+        try:
+            if CW_TOKEN:
+                requests.post(
+                    f"https://api.chatwork.com/v2/rooms/{CW_ROOM_ID}/messages",
+                    headers={"X-ChatWorkToken": CW_TOKEN},
+                    data={"body": "[To:2618849]Ryo Higuchiさん\n[info][title]Report Delay自動処理を途中で停止しました[/title]"
+                                  "同じケースを繰り返し処理しそうになったため（またはStatusを変更できなかったため）、"
+                                  "重複送信を防ぐために停止しました。\n" + "\n".join(errors[-5:]) + "[/info]"},
+                    timeout=30,
+                )
+        except Exception as e:  # noqa: BLE001
+            print(f"  Chatworkへの停止通知に失敗: {e}")
     print("=== 完了 ===")
 
 

@@ -1,7 +1,8 @@
 import os
 import re
 import requests
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 from urllib.parse import quote
 
@@ -398,6 +399,26 @@ def get_shop_config(shop_name: str):
 # メイン処理
 # ============================================================
 
+def set_status_in_progress(page, edit_href: str):
+    """ケース編集画面でStatusをIn-Progressにして保存する。
+
+    2026-12-10：Follow Up欄は必須（required）だが、ケースによっては空のまま作られている
+    （ケース163453）。空だとブラウザの必須チェックで保存が止まり、Statusが変わらないまま
+    「完了」と誤認して同じメールを3,000通以上送ってしまった。空なら、他のケースと同じ形式
+    （例: 12/10/26, 12:00 AM）で、今日（LA時間）の日付を入れてから保存する。
+    """
+    page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
+    page.select_option('#case-status-id', STATUS_IN_PROGRESS)
+    follow_up = page.eval_on_selector('#follow-up', 'el => el.value') if page.query_selector('#follow-up') else None
+    if follow_up is not None and not follow_up.strip():
+        today_la = datetime.now(ZoneInfo("America/Los_Angeles"))
+        value = f"{today_la.month}/{today_la.day}/{today_la.strftime('%y')}, 12:00 AM"
+        page.fill('#follow-up', value)
+        print(f"  Follow Up欄が空だったため入力: {value}")
+    page.click('button[type="submit"]')
+    page.wait_for_load_state("networkidle")
+
+
 def process_report_delays():
     processed = 0
     skipped   = 0
@@ -593,10 +614,7 @@ def process_report_delays():
                     # Step 3: メールスキップ判定
                     if should_skip_email(order_number):
                         print(f"  → メールスキップ対象（{mask_order(order_number)}）→ Status変更のみ")
-                        page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
-                        page.select_option('#case-status-id', STATUS_IN_PROGRESS)
-                        page.click('button[type="submit"]')
-                        page.wait_for_load_state("networkidle")
+                        set_status_in_progress(page, edit_href)
                         print(f"  → Status: In-Progress 完了")
                         handled_case_ids.add(case_id)
                         processed += 1
@@ -686,10 +704,7 @@ def process_report_delays():
                     handled_case_ids.add(case_id)
 
                     # Step 6: Status を In-Progress に変更
-                    page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")
-                    page.select_option('#case-status-id', STATUS_IN_PROGRESS)
-                    page.click('button[type="submit"]')
-                    page.wait_for_load_state("networkidle")
+                    set_status_in_progress(page, edit_href)
 
                     # 本当に変わったか、ケース画面を開き直して確認する（変わっていなければ即停止）
                     page.goto(f"{BASE_URL}{edit_href}", wait_until="networkidle")

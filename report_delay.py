@@ -460,6 +460,7 @@ def process_report_delays():
         handled_case_ids = set()
         sent_count = 0
         aborted = False
+        alert_needed = False  # 異常（重複・Status変更不可）のときだけChatworkに知らせる。上限到達は通知しない
 
         while True:
             page.wait_for_timeout(1500)
@@ -518,6 +519,7 @@ def process_report_delays():
                     print("  → 今回の実行ですでに処理済みのケースが一覧に残っています → 再処理せず停止します")
                     errors.append(f"Case {case_id}: 処理後もNewの一覧に残っているため停止（同じメールの重複送信を防止）")
                     aborted = True
+                    alert_needed = True
                     break
                 if sent_count >= MAX_SENDS_PER_RUN:
                     print(f"  → 1回の実行の送信上限（{MAX_SENDS_PER_RUN}通）に達したため停止します")
@@ -713,6 +715,7 @@ def process_report_delays():
                         print(f"  → ❌ Statusを変更できませんでした（現在の値={actual_status!r}）→ 重複送信を防ぐため停止します")
                         errors.append(f"Case {case_id}: Statusを変更できず停止（メールは1通送信済み）")
                         aborted = True
+                        alert_needed = True
                         processed += 1
                         break
                     print(f"  → Status: In-Progress 完了 ✓（確認済み）")
@@ -751,7 +754,7 @@ def process_report_delays():
         print(f"エラー: {len(errors)}件")
         for e in errors:
             print(f"  - {e}")
-    if aborted:
+    if alert_needed:
         try:
             if CW_TOKEN:
                 requests.post(

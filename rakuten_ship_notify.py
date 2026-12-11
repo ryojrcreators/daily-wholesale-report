@@ -165,7 +165,8 @@ def post_chatwork_task(room_id: str, to_ids: str, body: str):
         print(f"  Chatworkタスク作成に失敗しました: {e}")
 
 
-def build_report(unmapped_carriers: list, errors: list, auth_error_stores: list = None) -> str:
+def build_report(unmapped_carriers: list, errors: list, auth_error_stores: list = None,
+                 bundled_orders: list = None) -> str:
     """
     2026-09-14、エラー件数が多い時（例：APIキー失効で全件エラー）に注文番号を
     1件ずつ列挙するとChatworkの本文が長すぎて投稿自体が失敗する事象を確認
@@ -183,6 +184,13 @@ def build_report(unmapped_carriers: list, errors: list, auth_error_stores: list 
         lines.append("")
     if unmapped_carriers:
         lines.append(f"■ 未知の配送会社名（要マッピング追加）: {len(unmapped_carriers)}件")
+        lines.append("")
+    if bundled_orders:
+        lines.append(f"■ 追跡番号が数字ではない（例: 「同梱」）ため楽天へ送っていません。同梱先の追跡番号をRMSで手動登録してください: {len(bundled_orders)}件")
+        for o in bundled_orders[:10]:
+            lines.append(f"  {o['order_number']}（追跡番号欄: {o['tracking_num']}）")
+        if len(bundled_orders) > 10:
+            lines.append(f"  ほか{len(bundled_orders) - 10}件")
         lines.append("")
     if errors:
         lines.append(f"■ エラー: {len(errors)}件")
@@ -468,11 +476,19 @@ def main():
     ignored_store = 0
     missing_info = 0
     unmapped_carriers = []
+    bundled_orders = []
     errors = []
 
     for o in orders:
         if not o["tracking_num"]:
             missing_info += 1
+            continue
+        # 追跡番号欄に「同梱」など数字・英字以外（日本語等）が入っている注文は、
+        # 楽天が「入力できない文字」で拒否するため送らず、要確認として通知する
+        # （2026-12-11、296610-20261206-0297225165で発生）。
+        if not o["tracking_num"].isascii():
+            if resolve_store(o["order_number"]) is not None:
+                bundled_orders.append(o)
             continue
         store = resolve_store(o["order_number"])
         if store is None:
@@ -497,7 +513,7 @@ def main():
         by_store[store].append(o)
 
     print(f"対象外（店舗判定不能）: {ignored_store}件 / 情報不足: {missing_info}件 / "
-          f"配送会社名未マッピング: {len(unmapped_carriers)}件")
+          f"配送会社名未マッピング: {len(unmapped_carriers)}件 / 追跡番号が非ASCII（同梱等）: {len(bundled_orders)}件")
 
     auth_error_stores = []
     registered = 0
@@ -564,10 +580,11 @@ def main():
                           f"shippingDate={t['shipping_date']!r}")
 
     print(f"\n=== 完了: 登録{registered}件 / 既登録スキップ{skipped_already}件 / "
-          f"注文見つからず{not_found}件 / エラー{len(errors)}件 / 要確認{len(unmapped_carriers)}件 ===")
+          f"注文見つからず{not_found}件 / エラー{len(errors)}件 / 要確認{len(unmapped_carriers) + len(bundled_orders)}件 ===")
 
-    if unmapped_carriers or errors or auth_error_stores:
-        post_chatwork_task(CW_ROOM_ID, CW_ASSIGNEE_ID, build_report(unmapped_carriers, errors, auth_error_stores))
+    if unmapped_carriers or errors or auth_error_stores or bundled_orders:
+        post_chatwork_task(CW_ROOM_ID, CW_ASSIGNEE_ID,
+                           build_report(unmapped_carriers, errors, auth_error_stores, bundled_orders))
     else:
         print("エラー・要確認とも無かったため、Chatworkへは通知しません。")
 

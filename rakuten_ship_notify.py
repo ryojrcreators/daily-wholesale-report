@@ -563,6 +563,9 @@ def main():
                 if existing:
                     skipped_already += 1
                     print(f"  {t['order_number']} (basket {basket_id}): 登録済みのためスキップ")
+                    if ONLY_ORDER_NUMBERS:
+                        # 単発調査用：楽天側に実際に入っている発送情報を出す
+                        print(f"    楽天側の登録内容: {existing} / 注文ステータス(progress): {order.get('orderProgress')}")
                     continue
 
                 if t.get("bundled"):

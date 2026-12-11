@@ -484,11 +484,18 @@ def main():
             missing_info += 1
             continue
         # 追跡番号欄に「同梱」など数字・英字以外（日本語等）が入っている注文は、
-        # 楽天が「入力できない文字」で拒否するため送らず、要確認として通知する
+        # 楽天が「入力できない文字」で拒否するため送らない。楽天側で未登録のものだけ
+        # 要確認として通知する（手動でRMSに登録済みなら、通常の「登録済み」として無視される）。
         # （2026-12-11、296610-20261206-0297225165で発生）。
         if not o["tracking_num"].isascii():
-            if resolve_store(o["order_number"]) is not None:
-                bundled_orders.append(o)
+            bundle_store = resolve_store(o["order_number"])
+            if bundle_store is None:
+                ignored_store += 1
+                continue
+            o["bundled"] = True
+            o["delivery_company"] = ""
+            o["shipping_date"] = ""
+            by_store[bundle_store].append(o)
             continue
         store = resolve_store(o["order_number"])
         if store is None:
@@ -513,7 +520,7 @@ def main():
         by_store[store].append(o)
 
     print(f"対象外（店舗判定不能）: {ignored_store}件 / 情報不足: {missing_info}件 / "
-          f"配送会社名未マッピング: {len(unmapped_carriers)}件 / 追跡番号が非ASCII（同梱等）: {len(bundled_orders)}件")
+          f"配送会社名未マッピング: {len(unmapped_carriers)}件")
 
     auth_error_stores = []
     registered = 0
@@ -556,6 +563,13 @@ def main():
                 if existing:
                     skipped_already += 1
                     print(f"  {t['order_number']} (basket {basket_id}): 登録済みのためスキップ")
+                    continue
+
+                if t.get("bundled"):
+                    # 同梱など追跡番号が数字でない注文は送らない（楽天側で未登録の場合のみここに来る）
+                    print(f"  {t['order_number']} (basket {basket_id}): 追跡番号「{t['tracking_num']}」のため送信せず要確認")
+                    if t not in bundled_orders:
+                        bundled_orders.append(t)
                     continue
 
                 if DRY_RUN:

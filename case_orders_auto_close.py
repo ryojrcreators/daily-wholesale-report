@@ -311,8 +311,20 @@ def rakuten_hide(manage_number: str) -> list:
 
         try:
             patch = requests.patch(url, headers=headers, json={"hideItem": True}, timeout=30)
+            filled = 0
+            if patch.status_code == 400 and ("invalidAllMandatoryAttributes" in patch.text or "IE0418" in patch.text):
+                # 必須の商品属性が未入力だと倉庫入れも拒否される。価格調整と同じく、
+                # 商品データで属性を補完（不明な項目は「-」）して1回だけ再送する。
+                try:
+                    from rakuten_attribute_fill import retry_with_required_attributes
+                    patch, filled = retry_with_required_attributes(
+                        url, headers, extra_payload={"hideItem": True})
+                except Exception as e:
+                    results.append((store["name"], f"必須属性の自動補完失敗: {e}（IE0418）", False))
+                    continue
             if patch.status_code == 204:
-                results.append((store["name"], "倉庫に入れました", True))
+                note = f"（未入力の必須属性{filled}項目を補完、不明な項目は「-」）" if filled else ""
+                results.append((store["name"], f"倉庫に入れました{note}", True))
             else:
                 results.append((store["name"], f"停止失敗({patch.status_code}) {patch.text[:100]}", False))
         except Exception as e:

@@ -54,10 +54,10 @@ IMPORT_WORKFLOW = "po_import.yml"
 IMPORT_SHEET = "TG&WM"
 # 決まった個数単位でしか買えない商品（商品コード → 単位）。数量は単位の倍数に切り上げる
 QTY_MULTIPLES = {"WO-84": 12, "W-114": 12, "W-108": 12, "BAL111": 6}
-# 買い物担当（Jill）が Chatwork グループに「I'm off today」「I am off today」と書いた日は、PO を作らない
+# 買い物担当（Jill）が Chatwork グループに「I'm off today」と書いた日は、PO を作らない
 CW_ROOM_ID = "88583488"
 CW_SHOPPER_ID = int(os.environ.get("CW_TEST_SHOPPER_ID") or 10892606)  # Jill S Vinales（テスト時だけ環境変数 CW_TEST_SHOPPER_ID で別アカウントに切替）
-OFF_PATTERN = re.compile(r"\bi(?:[’'`]?m|\s+am)\s+off\s+today\b", re.I)
+OFF_PATTERN = re.compile(r"\bi[’'`]?m\s+off\s+today\b", re.I)
 # 結果通知の送り先（ルーム 296236026 = 「TG/WM list is ready」と同じルーム）
 NOTIFY_ROOM_ID = "296236026"
 NOTIFY_TO_ID = "2618849"
@@ -71,6 +71,9 @@ EXPECTED_FILTER = {
     "neg_live": True, "has_suggested": False, "has_rush": False,
 }
 RECENT_CASE_DAYS = 7  # この日数以内に同じ商品のChange Priceケースがあれば、新しく作らない
+# ケースの Description の末尾に入れる2行（この2行を消すと、AI（Jura）の自動更新から除外される）
+CASE_AI_NOTE = ("=== REMOVE this 2 lines if you want to prevent from AI (Jura) Auto Mode\n"
+                "AI による自動更新から除外したいとき「のみ」この2行を削除してください ===")
 SUPPLIER_LABEL ="1-TargetWalmart (cosmetics/other)"
 OUT_DIR = Path(__file__).parent / "output"
 LIVE_HEADER = "live qty"
@@ -1000,6 +1003,8 @@ def create_change_price_case(context, item, auto_submit, stamp):
         text = re.sub(r"Purchase price:[^\n]*", f"Purchase price: {price}", text, count=1)
     else:
         text = f"Purchase price: {price}\n" + text
+    if CASE_AI_NOTE not in text:   # AI（Jura）の自動更新から除外するための注意書きを末尾に入れる
+        text = text.rstrip("\n") + "\n\n" + CASE_AI_NOTE
     desc.fill(text)
 
     shot = OUT_DIR / f"{stamp}_case_{item['code']}.png"

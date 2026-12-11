@@ -1,4 +1,4 @@
-"""商品属性の補完結果をYokoさんへ通知する。Chatwork・Sheetsの実通信は行わない。"""
+"""商品属性の補完結果をRyoさんへ通知する。Chatwork・Sheetsの実通信は行わない。"""
 import os
 import unittest
 from unittest.mock import Mock, patch
@@ -25,7 +25,7 @@ class AttributeNotificationTest(unittest.TestCase):
             adjust.notify_attribute_results(Mock(), events, "test-date")
         return post, mark, load
 
-    def test_success_and_failure_address_yoko_in_existing_room(self):
+    def test_success_and_failure_address_ryo_in_existing_room(self):
         for success, phrase in ((True, "商品属性を自動補完いたしました。念のため確認をお願いいたします。"),
                                 (False, "自動補完失敗のため、手動での更新をお願いします。")):
             with self.subTest(success=success):
@@ -33,12 +33,12 @@ class AttributeNotificationTest(unittest.TestCase):
                 post.assert_called_once()
                 self.assertIn("/rooms/83994351/messages", post.call_args.args[0])
                 body = post.call_args.kwargs["data"]["body"]
-                self.assertTrue(body.startswith("[To:2158846]Yoko Matsusakaさん"))
+                self.assertTrue(body.startswith("[To:2618849]Ryo Higuchiさん"))
                 self.assertIn(phrase, body)
                 self.assertIn("test-sku", body)
                 self.assertIn("test-shop", body)
                 self.assertIn("ケース123", body)
-                self.assertNotIn("[To:2618849]", body)
+                self.assertNotIn("[To:2158846]", body)
                 mark.assert_called_once()
 
     def test_same_result_with_different_price_is_not_resent(self):

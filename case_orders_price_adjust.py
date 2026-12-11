@@ -131,7 +131,7 @@ PRICE_TOLERANCE_YEN = 50
 
 CW_TOKEN = os.environ.get("CW_TOKEN", "")
 CW_MENTION_RYO = "[To:2618849]Ryo Higuchiさん"
-CW_MENTION_ATTRIBUTE_REVIEWER = "[To:2158846]Yoko Matsusakaさん"
+CW_MENTION_ATTRIBUTE_REVIEWER = CW_MENTION_RYO  # 2026-12-11: Yokoさん宛てからRyo Higuchiさん宛てに変更
 CW_ROOM_ID = "83994351"
 
 # 次のジョブ（case_orders_price_verify_delayed.py）に渡す、今回書き込んだ内容
@@ -207,7 +207,7 @@ def post_chatwork(body: str):
 
 
 def notify_attribute_results(spreadsheet, events: list, now: str):
-    """自動補完・価格更新の成功/失敗をYokoさんへ通知する。価格の変動では再通知しない。"""
+    """自動補完・価格更新の成功/失敗をRyoさんへ通知する。価格の変動では再通知しない。"""
     if DRY_RUN or not events:
         return
     try:
@@ -624,7 +624,7 @@ def main():
     log_rows = []
     anomalies = []          # 検証で見つかった異常の説明文リスト（Chatwork報告用）
     applied_changes = []    # {case_id, mall, sku, price}。時間差検証ジョブに渡す
-    attribute_results = []  # 商品属性の自動補完結果（Yokoさん宛て通知用）
+    attribute_results = []  # 商品属性の自動補完結果（Ryoさん宛て通知用）
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -755,7 +755,7 @@ def main():
                             changed = True
                     else:
                         ok_all = False
-                        # 自動補完の失敗はattribute_resultsでYokoさんへ通知する。
+                        # 自動補完の失敗はattribute_resultsでRyoさんへ通知する。
                         # 補完を開始していないIE0418などは、従来どおり異常通知の対象に残す。
                         if (mall == SHOP_RAKUTEN
                                 and ("IE0418" in message or "invalidAllMandatoryAttributes" in message or "必須属性" in message)

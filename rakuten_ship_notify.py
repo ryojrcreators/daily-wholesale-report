@@ -558,6 +558,10 @@ def main():
                 else:
                     errors.append({"order_number": t["order_number"], "message": message})
                     print(f"  {t['order_number']} (basket {basket_id}): 登録失敗 {message}")
+                    # 「入力できない文字」系のエラー調査用に、実際に送った値を出す（追跡番号は秘密情報ではない）
+                    print(f"    送信値: shippingNumber={t['tracking_num']!r} "
+                          f"carrier_label={t.get('carrier_label')!r} deliveryCompany={t['delivery_company']!r} "
+                          f"shippingDate={t['shipping_date']!r}")
 
     print(f"\n=== 完了: 登録{registered}件 / 既登録スキップ{skipped_already}件 / "
           f"注文見つからず{not_found}件 / エラー{len(errors)}件 / 要確認{len(unmapped_carriers)}件 ===")

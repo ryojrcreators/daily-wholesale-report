@@ -471,6 +471,9 @@ def main():
     if ONLY_ORDER_NUMBERS:
         orders = [o for o in orders if o["order_number"] in ONLY_ORDER_NUMBERS]
         print(f"ONLY_ORDER_NUMBERS指定により絞り込み: {len(orders)}件（対象: {sorted(ONLY_ORDER_NUMBERS)}）")
+        for o in orders:  # 単発調査用：社内システム側の値を出す
+            print(f"  社内システム側: {o['order_number']} ship_time={o['ship_time']!r} "
+                  f"tracking={o['tracking_num']!r} ship_method={o['ship_method']!r} label={o.get('carrier_label')!r}")
 
     by_store = {"americana": [], "founder": []}
     ignored_store = 0

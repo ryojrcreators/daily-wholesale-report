@@ -37,10 +37,14 @@ LA_TZ = ZoneInfo("America/Los_Angeles")
 JST = ZoneInfo("Asia/Tokyo")
 
 DRY_RUN = os.environ.get("DRY_RUN", "true").lower() == "true"
-LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "3"))  # 当日を含め何日分（ship_time基準）を対象にするか
+# 2026-12-11、追跡番号が数日遅れて入力された注文が、3日の対象期間を過ぎて取り残された事例があり3→7に拡大
+# （登録済みの注文はスキップされるので、広げても二重登録にはならない）
+LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "7"))  # 当日を含め何日分（ship_time基準）を対象にするか
 # created_time（注文日）の検索範囲。発送はたいてい注文の数日〜数週間後になるため、
 # LOOKBACK_DAYSより広めに取る必要がある
 CREATED_TIME_LOOKBACK_DAYS = int(os.environ.get("CREATED_TIME_LOOKBACK_DAYS", "45"))
+# 発送日時が入ってから、追跡番号が空のままこの時間を過ぎた注文を要確認として通知する
+NO_TRACKING_ALERT_HOURS = 24
 # テスト用：指定した場合、この注文番号だけを対象にする（カンマ区切りで複数可）
 ONLY_ORDER_NUMBERS = {
     s.strip() for s in os.environ.get("ONLY_ORDER_NUMBERS", "").split(",") if s.strip()
@@ -166,7 +170,7 @@ def post_chatwork_task(room_id: str, to_ids: str, body: str):
 
 
 def build_report(unmapped_carriers: list, errors: list, auth_error_stores: list = None,
-                 bundled_orders: list = None) -> str:
+                 bundled_orders: list = None, no_tracking_orders: list = None) -> str:
     """
     2026-09-14、エラー件数が多い時（例：APIキー失効で全件エラー）に注文番号を
     1件ずつ列挙するとChatworkの本文が長すぎて投稿自体が失敗する事象を確認
@@ -184,6 +188,14 @@ def build_report(unmapped_carriers: list, errors: list, auth_error_stores: list 
         lines.append("")
     if unmapped_carriers:
         lines.append(f"■ 未知の配送会社名（要マッピング追加）: {len(unmapped_carriers)}件")
+        lines.append("")
+    if no_tracking_orders:
+        lines.append(f"■ 発送済みになってから{NO_TRACKING_ALERT_HOURS}時間以上たつのに追跡番号が空の注文: {len(no_tracking_orders)}件")
+        lines.append("社内システムで追跡番号を入力してください（入力後、次の実行で自動的に楽天へ登録されます）")
+        for o in no_tracking_orders[:10]:
+            lines.append(f"  {o['order_number']}（発送日時: {o['ship_time']}）")
+        if len(no_tracking_orders) > 10:
+            lines.append(f"  ほか{len(no_tracking_orders) - 10}件")
         lines.append("")
     if bundled_orders:
         lines.append(f"■ 追跡番号が数字ではない（例: 「同梱」）ため楽天へ送っていません。同梱先の追跡番号をRMSで手動登録してください: {len(bundled_orders)}件")
@@ -480,11 +492,19 @@ def main():
     missing_info = 0
     unmapped_carriers = []
     bundled_orders = []
+    no_tracking_orders = []
     errors = []
+    now_la = datetime.now(LA_TZ).replace(tzinfo=None)
 
     for o in orders:
         if not o["tracking_num"]:
             missing_info += 1
+            # 発送日時が入っているのに追跡番号が空のまま一定時間たった楽天注文は、要確認として通知する
+            # （黙ってスキップすると、後から番号が入った時に対象期間を過ぎて取り残される恐れがある）
+            ship_dt = parse_ship_datetime(o["ship_time"])
+            if (resolve_store(o["order_number"]) is not None and ship_dt is not None
+                    and now_la - ship_dt >= timedelta(hours=NO_TRACKING_ALERT_HOURS)):
+                no_tracking_orders.append(o)
             continue
         # 追跡番号欄に「同梱」など数字・英字以外（日本語等）が入っている注文は、
         # 楽天が「入力できない文字」で拒否するため送らない。楽天側で未登録のものだけ
@@ -523,7 +543,7 @@ def main():
         by_store[store].append(o)
 
     print(f"対象外（店舗判定不能）: {ignored_store}件 / 情報不足: {missing_info}件 / "
-          f"配送会社名未マッピング: {len(unmapped_carriers)}件")
+          f"配送会社名未マッピング: {len(unmapped_carriers)}件 / 追跡番号が空のまま{NO_TRACKING_ALERT_HOURS}時間以上: {len(no_tracking_orders)}件")
 
     auth_error_stores = []
     registered = 0
@@ -600,11 +620,12 @@ def main():
                           f"shippingDate={t['shipping_date']!r}")
 
     print(f"\n=== 完了: 登録{registered}件 / 既登録スキップ{skipped_already}件 / "
-          f"注文見つからず{not_found}件 / エラー{len(errors)}件 / 要確認{len(unmapped_carriers) + len(bundled_orders)}件 ===")
+          f"注文見つからず{not_found}件 / エラー{len(errors)}件 / 要確認{len(unmapped_carriers) + len(bundled_orders) + len(no_tracking_orders)}件 ===")
 
-    if unmapped_carriers or errors or auth_error_stores or bundled_orders:
+    if unmapped_carriers or errors or auth_error_stores or bundled_orders or no_tracking_orders:
         post_chatwork_task(CW_ROOM_ID, CW_ASSIGNEE_ID,
-                           build_report(unmapped_carriers, errors, auth_error_stores, bundled_orders))
+                           build_report(unmapped_carriers, errors, auth_error_stores, bundled_orders,
+                                        no_tracking_orders))
     else:
         print("エラー・要確認とも無かったため、Chatworkへは通知しません。")
 

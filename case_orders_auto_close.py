@@ -620,7 +620,7 @@ def fetch_target_cases(page, case_types=TARGET_CASE_TYPES, label="Close系") -> 
 def fetch_case_skus(page, case_id: str) -> list:
     """
     ケース詳細ページの Related Skus から、楽天・Yahooの商品コードを取り出す。
-    戻り値は [{"mall": "楽天"|"Yahoo(new)", "sku": "..."}]
+    戻り値は [{"mall": "楽天"|"Yahoo(new)", "sku": "...", "asin": "..."}]
     """
     page.goto(f"{BASE_URL}/case-orders/view/{case_id}", wait_until="networkidle")
     page.wait_for_timeout(300)
@@ -647,9 +647,10 @@ def fetch_case_skus(page, case_id: str) -> list:
             const headers = [...target.querySelectorAll('th')].map(th => th.textContent.trim());
             const idxSku = headers.indexOf('Sku');
             const idxShop = headers.indexOf('Shop');
+            const idxAsin = headers.indexOf('Asin');
             const rows = [...target.querySelectorAll('tbody tr')].map(tr => {
                 const tds = [...tr.querySelectorAll('td')].map(td => td.textContent.trim());
-                return { mall: tds[idxShop] || '', sku: tds[idxSku] || '' };
+                return { mall: tds[idxShop] || '', sku: tds[idxSku] || '', asin: idxAsin >= 0 ? (tds[idxAsin] || '') : '' };
             }).filter(r => r.sku);
             return { headers, rows };
         }"""
@@ -897,6 +898,9 @@ def main():
                 continue
 
             rakuten_skus = [t["sku"] for t in targets if t["mall"] == SHOP_RAKUTEN]
+            # SKUで楽天に見つからなかったときのフォールバック用：SKU→Asin列の値
+            rakuten_asin = {t["sku"]: (t.get("asin") or "").strip()
+                            for t in targets if t["mall"] == SHOP_RAKUTEN}
             yahoo_skus = [t["sku"] for t in targets if t["mall"] == SHOP_YAHOO]
             print(f"  楽天SKU: {rakuten_skus} / YahooSKU: {yahoo_skus}")
 
@@ -917,7 +921,15 @@ def main():
 
             # 楽天：Related Skus に載っているコードと、上で推測したコード
             for sku in rakuten_skus:
-                for store_name, message, ok in rakuten_hide(sku):
+                results = rakuten_hide(sku)
+                # SKUが楽天に無いとき（バリエーション用SKUなど）は、Asin列のコードでも試す。
+                asin = rakuten_asin.get(sku, "")
+                if (asin and asin != sku and asin not in rakuten_skus
+                        and all(m == RAKUTEN_NOT_FOUND for _, m, _ in results)):
+                    print(f"    （{sku} は楽天に無いため、Asin列の {asin} で確認します）")
+                    results = rakuten_hide(asin)
+                    sku = f"{sku}→Asin:{asin}"
+                for store_name, message, ok in results:
                     print(f"    [楽天] {sku} / {store_name}: {message}")
                     log_rows.append([now, case_id, case["caseType"], "楽天", store_name, sku, message])
                     if message != RAKUTEN_NOT_FOUND:

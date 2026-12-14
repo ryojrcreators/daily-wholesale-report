@@ -47,7 +47,10 @@ import gspread
 from google.oauth2.service_account import Credentials
 from playwright.sync_api import sync_playwright
 
-from case_orders_auto_mode_check import check_case, notify_skipped_cases
+from case_orders_auto_mode_check import (
+    check_case, notify_skipped_cases, CW_TOKEN as CW_TOKEN_REVIEW, CW_ROOM_ID as CW_ROOM_ID_REVIEW,
+    CW_MENTION_RYO as CW_MENTION_RYO_REVIEW,
+)
 
 JST = timezone(timedelta(hours=9))
 
@@ -609,6 +612,48 @@ def fetch_target_cases(page, case_types=TARGET_CASE_TYPES, label="Close系") -> 
     return targets
 
 
+REVIEW_LOG_SHEET_NAME = "Close_要確認通知済み"
+REVIEW_LOG_HEADER = ["初回通知日時(JST)", "ケースID", "SKU", "内容"]
+REVIEW_PREFIX = "要確認:"
+
+
+def notify_review_cases(spreadsheet, reviews: list, now: str, dry_run: bool):
+    """-vari系で親コードとAsin列が一致せず、自動で倉庫に入れなかったケースをChatworkへ通知する。
+    ケースはNewのまま毎時再検出されるため、(ケースID, SKU)ごとに1回だけ通知する。"""
+    if not reviews or dry_run:
+        return
+    try:
+        try:
+            ws = spreadsheet.worksheet(REVIEW_LOG_SHEET_NAME)
+        except Exception:
+            ws = spreadsheet.add_worksheet(title=REVIEW_LOG_SHEET_NAME, rows=1000, cols=len(REVIEW_LOG_HEADER))
+            ws.append_row(REVIEW_LOG_HEADER)
+        reported = {(r[1], r[2]) for r in ws.get_all_values()[1:] if len(r) >= 3}
+        new_items = [r for r in reviews if (r["case_id"], r["sku"]) not in reported]
+        if not new_items:
+            print("  要確認のケースは通知済みのため、Chatworkへは再送しません。")
+            return
+        if not CW_TOKEN_REVIEW:
+            print("  CW_TOKENが未設定のため要確認ケースを通知できません（通知済みにも記録しません）。")
+            return
+        lines = [f"・ケース{r['case_id']}（{r['case_type']} / {r['product']}）\n  {r['message']}\n"
+                 f"  {BASE_URL}/case-orders/view/{r['case_id']}" for r in new_items]
+        body = (f"{CW_MENTION_RYO_REVIEW}\n[info][title]自動Close: 楽天の商品を特定できないケースがあります（{len(new_items)}件）[/title]"
+                + "\n".join(lines)
+                + "\n\n楽天の倉庫入れは行っていません（ケースはNewのまま）。RMSで該当商品を確認して、"
+                  "手動で対応してください。同じ内容は再通知しません。[/info]")
+        res = requests.post(f"https://api.chatwork.com/v2/rooms/{CW_ROOM_ID_REVIEW}/messages",
+                            headers={"X-ChatWorkToken": CW_TOKEN_REVIEW}, data={"body": body}, timeout=30)
+        print(f"  Chatwork通知（要確認{len(new_items)}件）: status={res.status_code}")
+        if res.status_code >= 400:
+            print(f"    {res.text[:300]}")
+            return
+        ws.append_rows([[now, r["case_id"], r["sku"], r["message"]] for r in new_items],
+                       value_input_option="USER_ENTERED")
+    except Exception as e:
+        print(f"  要確認ケースの通知・記録に失敗しました: {e}")
+
+
 def fetch_case_skus(page, case_id: str) -> list:
     """
     ケース詳細ページの Related Skus から、楽天・Yahooの商品コードを取り出す。
@@ -838,6 +883,7 @@ def main():
             browser.close()
             return
 
+        review_cases = []    # 楽天の商品を自動で特定できず、人の確認が必要なケース
         skipped_cases = []   # 概要欄に除外用の2行が無く、自動処理しなかったケース
         processed = 0
         for case in cases:
@@ -921,9 +967,11 @@ def main():
                 if asin and asin != sku and all(m == RAKUTEN_NOT_FOUND for _, m, _ in results):
                     parent = rakuten_variation_parent(sku)
                     if parent and parent != asin:
-                        msg = (f"要確認: {sku} は楽天に無く、-variを外した{parent}とAsin列({asin})が"
+                        msg = (f"{REVIEW_PREFIX} {sku} は楽天に無く、-variを外した{parent}とAsin列({asin})が"
                                "一致しないため自動では倉庫に入れません。RMSで確認してください")
                         results = [("-", msg, False)]
+                        review_cases.append({"case_id": case_id, "case_type": case["caseType"],
+                                             "product": case["product"], "sku": sku, "message": msg})
                     elif asin in rakuten_skus:
                         pass  # Asin列のコードは別行のSKUとして処理済み
                     else:
@@ -1020,6 +1068,9 @@ def main():
         print(f"\nログを「{LOG_SHEET_NAME}」タブに{len(log_rows)}行追記しました。")
     except Exception as e:
         print(f"ログ書き込みに失敗しました: {e}")
+
+    if review_cases:
+        notify_review_cases(spreadsheet, review_cases, now, DRY_RUN)
 
     if skipped_cases:
         print(f"\n自動処理の対象外としてスキップしたケース: {len(skipped_cases)}件")

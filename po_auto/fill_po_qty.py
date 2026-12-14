@@ -128,7 +128,7 @@ def announce_shopper_off():
 
 
 def shopper_is_off_today():
-    """買い物担当が今日（LA時間）休みと連絡しているか。休みなら True。
+    """グループの誰かが今日（LA時間）「I'm off today」と書いているか（買い物担当の休み連絡）。休みなら True。
     確認できなかった（トークン無し・通信失敗）ときは None を返す。
     トークンは環境変数 CW_TOKEN（Chatwork API トークン）から読む。"""
     token = os.environ.get("CW_TOKEN", "")
@@ -147,8 +147,7 @@ def shopper_is_off_today():
         return None
     today = now_la().date()
     for m in messages:
-        if (m.get("account") or {}).get("account_id") != CW_SHOPPER_ID:
-            continue
+        # 2026-12-14: 投稿者は問わない（Jill以外が「I'm off today」と書いた場合も休みとして扱う）
         sent = datetime.fromtimestamp(m["send_time"], ZoneInfo("America/Los_Angeles")).date()
         if sent != today:
             continue

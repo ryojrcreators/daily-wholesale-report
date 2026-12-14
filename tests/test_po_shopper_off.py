@@ -45,8 +45,8 @@ class ShopperOffTest(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertTrue(self.check_messages([{**self.message, "body": body}]))
 
-    def test_other_shopper_is_ignored(self):
-        self.assertFalse(self.check_messages([
+    def test_other_senders_are_also_accepted(self):
+        self.assertTrue(self.check_messages([
             {**self.message, "account": {"account_id": 2618849}},
         ]))
 

@@ -33,6 +33,7 @@ Wowmaについて（2026-08-18追加）:
 """
 
 import os
+import re
 import sys
 import time
 import json
@@ -273,6 +274,15 @@ def rakuten_get_current_prices(manage_number: str) -> dict:
     return prices
 
 
+def rakuten_variation_parent(sku: str):
+    """Related Skus には、楽天のバリエーション（選択肢）用SKUが載ることがある。
+    例: my20230527-vari01 は商品管理番号 my20230527-vari の1つ目の選択肢で、
+    そのままでは楽天APIに存在せず「出品なし」と誤判定されていた（ケース163335）。
+    見つからなかったときだけ、末尾の「-vari数字」を外した商品管理番号で再確認する。"""
+    m = re.match(r"^(.+-vari)\d+$", sku)
+    return m.group(1) if m else None
+
+
 def rakuten_hide(manage_number: str) -> list:
     """
     2店舗を順に確認し、存在する店舗すべてで hideItem=true にする。
@@ -333,6 +343,10 @@ def rakuten_hide(manage_number: str) -> list:
             time.sleep(API_INTERVAL)
 
     if not results:
+        parent = rakuten_variation_parent(manage_number)
+        if parent:
+            print(f"    （{manage_number} は楽天に無いため、バリエーション親 {parent} で確認します）")
+            return rakuten_hide(parent)
         results.append(("-", RAKUTEN_NOT_FOUND, True))
     return results
 
@@ -381,6 +395,10 @@ def rakuten_reopen(manage_number: str) -> list:
             time.sleep(API_INTERVAL)
 
     if not results:
+        parent = rakuten_variation_parent(manage_number)
+        if parent:
+            print(f"    （{manage_number} は楽天に無いため、バリエーション親 {parent} で確認します）")
+            return rakuten_reopen(parent)
         results.append(("-", RAKUTEN_NOT_FOUND, True))
     return results
 

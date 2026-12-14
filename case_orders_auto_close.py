@@ -343,10 +343,6 @@ def rakuten_hide(manage_number: str) -> list:
             time.sleep(API_INTERVAL)
 
     if not results:
-        parent = rakuten_variation_parent(manage_number)
-        if parent:
-            print(f"    （{manage_number} は楽天に無いため、バリエーション親 {parent} で確認します）")
-            return rakuten_hide(parent)
         results.append(("-", RAKUTEN_NOT_FOUND, True))
     return results
 
@@ -395,10 +391,6 @@ def rakuten_reopen(manage_number: str) -> list:
             time.sleep(API_INTERVAL)
 
     if not results:
-        parent = rakuten_variation_parent(manage_number)
-        if parent:
-            print(f"    （{manage_number} は楽天に無いため、バリエーション親 {parent} で確認します）")
-            return rakuten_reopen(parent)
         results.append(("-", RAKUTEN_NOT_FOUND, True))
     return results
 
@@ -922,13 +914,22 @@ def main():
             # 楽天：Related Skus に載っているコードと、上で推測したコード
             for sku in rakuten_skus:
                 results = rakuten_hide(sku)
-                # SKUが楽天に無いとき（バリエーション用SKUなど）は、Asin列のコードでも試す。
+                # SKUが楽天に無いとき（バリエーション用SKUなど）だけ、Asin列のコードでも試す。
+                # -vari系は親の商品管理番号が違うことがあるため、「-variを外したコード」と
+                # Asin列が一致したときだけ自動で倉庫に入れる。一致しなければ触らず要確認にする。
                 asin = rakuten_asin.get(sku, "")
-                if (asin and asin != sku and asin not in rakuten_skus
-                        and all(m == RAKUTEN_NOT_FOUND for _, m, _ in results)):
-                    print(f"    （{sku} は楽天に無いため、Asin列の {asin} で確認します）")
-                    results = rakuten_hide(asin)
-                    sku = f"{sku}→Asin:{asin}"
+                if asin and asin != sku and all(m == RAKUTEN_NOT_FOUND for _, m, _ in results):
+                    parent = rakuten_variation_parent(sku)
+                    if parent and parent != asin:
+                        msg = (f"要確認: {sku} は楽天に無く、-variを外した{parent}とAsin列({asin})が"
+                               "一致しないため自動では倉庫に入れません。RMSで確認してください")
+                        results = [("-", msg, False)]
+                    elif asin in rakuten_skus:
+                        pass  # Asin列のコードは別行のSKUとして処理済み
+                    else:
+                        print(f"    （{sku} は楽天に無いため、Asin列の {asin} で確認します）")
+                        results = rakuten_hide(asin)
+                        sku = f"{sku}→Asin:{asin}"
                 for store_name, message, ok in results:
                     print(f"    [楽天] {sku} / {store_name}: {message}")
                     log_rows.append([now, case_id, case["caseType"], "楽天", store_name, sku, message])

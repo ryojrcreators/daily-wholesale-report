@@ -45,6 +45,10 @@ LOOKBACK_DAYS = int(os.environ.get("LOOKBACK_DAYS", "7"))  # 当日を含め何�
 CREATED_TIME_LOOKBACK_DAYS = int(os.environ.get("CREATED_TIME_LOOKBACK_DAYS", "45"))
 # 発送日時が入ってから、追跡番号が空のままこの時間を過ぎた注文を要確認として通知する
 NO_TRACKING_ALERT_HOURS = 24
+# 「追跡番号が空」の通知を出さない注文（手動対応済みなど）。追跡番号が空のままでも通知しない
+NO_TRACKING_ALERT_IGNORE = {
+    "296610-20261202-0478523650",  # 2026-12-15 ユーザー指示：通知不要
+}
 # テスト用：指定した場合、この注文番号だけを対象にする（カンマ区切りで複数可）
 ONLY_ORDER_NUMBERS = {
     s.strip() for s in os.environ.get("ONLY_ORDER_NUMBERS", "").split(",") if s.strip()
@@ -502,7 +506,8 @@ def main():
             # 発送日時が入っているのに追跡番号が空のまま一定時間たった楽天注文は、要確認として通知する
             # （黙ってスキップすると、後から番号が入った時に対象期間を過ぎて取り残される恐れがある）
             ship_dt = parse_ship_datetime(o["ship_time"])
-            if (resolve_store(o["order_number"]) is not None and ship_dt is not None
+            if (o["order_number"] not in NO_TRACKING_ALERT_IGNORE
+                    and resolve_store(o["order_number"]) is not None and ship_dt is not None
                     and now_la - ship_dt >= timedelta(hours=NO_TRACKING_ALERT_HOURS)):
                 no_tracking_orders.append(o)
             continue

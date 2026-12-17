@@ -49,6 +49,10 @@ NO_TRACKING_ALERT_HOURS = 24
 NO_TRACKING_ALERT_IGNORE = {
     "296610-20261202-0478523650",  # 2026-12-15 ユーザー指示：通知不要
 }
+# 楽天への登録が失敗しても、エラー通知を出さない注文（対応済みなど）
+REGISTER_ERROR_IGNORE = {
+    "296610-20261216-0781327383",  # 2026-12-17 ユーザー指示：楽天側でキャンセル済みのため通知不要
+}
 # テスト用：指定した場合、この注文番号だけを対象にする（カンマ区切りで複数可）
 ONLY_ORDER_NUMBERS = {
     s.strip() for s in os.environ.get("ONLY_ORDER_NUMBERS", "").split(",") if s.strip()
@@ -616,6 +620,9 @@ def main():
                 if ok:
                     registered += 1
                     print(f"  {t['order_number']} (basket {basket_id}): 登録成功")
+                elif t["order_number"] in REGISTER_ERROR_IGNORE:
+                    # 対応済みの注文は、エラーとして通知しない（ログにだけ残す）
+                    print(f"  {t['order_number']} (basket {basket_id}): 登録失敗（通知対象外に指定済み）{message}")
                 else:
                     errors.append({"order_number": t["order_number"], "message": message})
                     print(f"  {t['order_number']} (basket {basket_id}): 登録失敗 {message}")

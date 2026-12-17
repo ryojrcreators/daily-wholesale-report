@@ -201,6 +201,14 @@ def parse_eta(description: str):
     if m:
         return _mk_date(int(m.group(1)), int(m.group(2)), int(m.group(3)), today)
 
+    # 4. 概要欄が日付だけ（例: 「12/18」）の短い記述は、そのまま入荷予定日として採用する。
+    #    2026-12-17、ケース164205〜164213がこの形式でETA未確定→手動対応に回り続けていた。
+    compact = description.strip()
+    if len(compact) <= 25:
+        ds = _find_dates(compact, today)
+        if ds:
+            return max(ds)
+
     return None
 
 

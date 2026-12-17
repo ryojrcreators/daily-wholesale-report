@@ -277,6 +277,22 @@ def rakuten_get_current_prices(manage_number: str) -> dict:
     return prices
 
 
+SET_SUFFIX_MAX = 6  # 「-2」〜「-6」個セットまで探す
+
+
+def set_sibling_codes(code: str) -> list:
+    """同じ商品の別セットの商品コード候補を返す。
+    例: my20232456-2 → [my20232456, my20232456-2, ..., my20232456-6]（自分自身は除く）。
+    Related Skus には売れたことのあるSKUしか載らないため、他のセット（1個・4個など）が
+    取りこぼされていた（ケース163231）。候補は実在確認のうえ、存在するものだけを止める。"""
+    if re.search(r"-vari\d+$", code):
+        return []
+    base = re.sub(r"-\d+$", "", code)
+    if not base:
+        return []
+    return [c for c in [base] + [f"{base}-{n}" for n in range(2, SET_SUFFIX_MAX + 1)] if c != code]
+
+
 def rakuten_variation_parent(sku: str):
     """Related Skus には、楽天のバリエーション（選択肢）用SKUが載ることがある。
     例: my20230527-vari01 は商品管理番号 my20230527-vari の1つ目の選択肢で、
@@ -994,6 +1010,27 @@ def main():
                     if not ok:
                         all_ok = False
 
+            # 同じ商品の別セット（-2〜-6個、1個）も探す。楽天に実在したものだけを倉庫に入れ、
+            # 見つかったものは、Yahoo・Wowmaの候補の基準にも加える。
+            set_bases = []
+            known = list(rakuten_skus) + list(derived_bases)
+            for sku in list(known):
+                for code in set_sibling_codes(sku):
+                    if code in known or code in set_bases:
+                        continue
+                    hit = False
+                    for store_name, message, ok in rakuten_hide(code):
+                        if message == RAKUTEN_NOT_FOUND:
+                            continue
+                        hit = True
+                        found_any = True
+                        print(f"    [楽天(セット推測)] {code} / {store_name}: {message}")
+                        log_rows.append([now, case_id, case["caseType"], "楽天(セット推測)", store_name, code, message])
+                        if not ok:
+                            all_ok = False
+                    if hit:
+                        set_bases.append(code)
+
             # Yahoo：直接載っているコードに加えて、楽天コード+接尾辞の候補も試す
             # （Related Skus には売れたことのあるSKUしか無いため、Yahooのコードは
             #   載っていないことが多い。楽天コードを基準に組み立てて実在確認する）
@@ -1001,7 +1038,7 @@ def main():
             # （例: 楽天 ye8332620 / Yahoo YE8332620akc）、YahooのgetItemは
             # 大文字小文字を区別しないことを実機で確認済みなので、片方だけ試せばよい。
             candidates = list(yahoo_skus)
-            for base in rakuten_skus + derived_bases:
+            for base in rakuten_skus + derived_bases + set_bases:
                 for suffix in YAHOO_SUFFIXES:
                     code = base + suffix
                     if code not in candidates:
@@ -1019,7 +1056,7 @@ def main():
             # Wowmaは楽天と同じ商品コードで出品されている。楽天SKU・推測コードそれぞれ確認し、
             # 出品があれば在庫を0にする（無ければ静かにスキップ、失敗にはしない）。
             if WOWMA_ENABLED:
-                for sku in dict.fromkeys(rakuten_skus + derived_bases):
+                for sku in dict.fromkeys(rakuten_skus + derived_bases + set_bases):
                     try:
                         item = wowma_get_item(sku)
                     except Exception as e:

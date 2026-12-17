@@ -21,5 +21,19 @@ class VariationParentTest(unittest.TestCase):
             self.assertIsNone(co.rakuten_variation_parent(sku))
 
 
+
+class SetSiblingTest(unittest.TestCase):
+    def test_siblings(self):
+        got = co.set_sibling_codes("my20232456-2")
+        self.assertEqual(got, ["my20232456", "my20232456-3", "my20232456-4", "my20232456-5", "my20232456-6"])
+        self.assertNotIn("my20232456-2", got)
+
+    def test_base_code(self):
+        self.assertEqual(co.set_sibling_codes("my20232456")[:2], ["my20232456-2", "my20232456-3"])
+
+    def test_vari_has_no_siblings(self):
+        self.assertEqual(co.set_sibling_codes("my20230527-vari01"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

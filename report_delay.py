@@ -146,12 +146,21 @@ def _find_dates(text, today):
         if d:
             out.append(d)
     # 月名 + 日（例：July 30, Jul 30 2026）
-    for m in re.finditer(r'\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?', text):
+    # 範囲表記（Dec 22-28 / Dec 22 to 28）は後ろの日も拾い、遅い方がETAになるようにする。
+    for m in re.finditer(
+            r'\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?'
+            r'(?:\s*(?:-|–|—|to)\s*(\d{1,2})(?:st|nd|rd|th)?(?!\d|/))?'
+            r'(?:,?\s+(\d{4}))?', text):
         mon = _MONTH_NAMES.get(m.group(1).lower())
         if mon:
-            d = _mk_date(mon, int(m.group(2)), int(m.group(3)) if m.group(3) else None, today)
+            year = int(m.group(4)) if m.group(4) else None
+            d = _mk_date(mon, int(m.group(2)), year, today)
             if d:
                 out.append(d)
+            if m.group(3):
+                d2 = _mk_date(mon, int(m.group(3)), year, today)
+                if d2:
+                    out.append(d2)
     # 日 + 月名（例：30 July, 30th of July）
     for m in re.finditer(r'\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([A-Za-z]{3,9})(?:,?\s+(\d{4}))?', text):
         mon = _MONTH_NAMES.get(m.group(2).lower())

@@ -21,6 +21,21 @@ class BareDateEtaTest(unittest.TestCase):
     def test_long_text_without_context_still_none(self):
         self.assertIsNone(rd.parse_eta("Customer called about order, nothing else, thanks. 12/18 ok maybe"))
 
+    def test_estimated_delivery_formats(self):
+        with patch.object(rd, "date") as d:
+            d.today.return_value = date(2026, 12, 17)
+            d.side_effect = lambda *a, **k: date(*a, **k)
+            cases = {
+                "Estimated delivery: 12/25": date(2026, 12, 25),
+                "Estimated Delivery Date: Dec 25, 2026": date(2026, 12, 25),
+                "Estimated delivery 12/22 - 12/28": date(2026, 12, 28),
+                "Estimated delivery: Dec 22-28": date(2026, 12, 28),
+                "Estimated delivery: Dec 22 to 28": date(2026, 12, 28),
+                "Estimated delivery: December 25": date(2026, 12, 25),
+            }
+            for text, want in cases.items():
+                self.assertEqual(rd.parse_eta(text), want, text)
+
     def test_empty(self):
         self.assertIsNone(rd.parse_eta(""))
 

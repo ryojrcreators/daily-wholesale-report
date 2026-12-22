@@ -1,4 +1,5 @@
 import os
+import hashlib
 import re
 import requests
 from datetime import date, datetime, timedelta
@@ -391,6 +392,19 @@ def hand_off_to_cs(case_id: str, shop_name: str, order_number: str) -> str:
     return "作成"
 
 
+# Report Delayの自動処理から外す注文（依頼があった分）。メールもステータス変更もしない。
+# 公開リポジトリのため注文番号そのものは書かず、SHA-256で登録する。
+#   追加方法: python -c "import hashlib;print(hashlib.sha256(b'注文番号').hexdigest())"
+EXCLUDED_ORDER_HASHES = {
+    "d78527326737e22eeff702a168589c75bccbac32a12ef8d8683d183c54b205ac",  # 2026-12-22 依頼
+}
+
+
+def is_excluded_order(order_number: str) -> bool:
+    digest = hashlib.sha256((order_number or "").strip().encode("utf-8")).hexdigest()
+    return digest in EXCLUDED_ORDER_HASHES
+
+
 def should_skip_email(order_number: str) -> bool:
     order_number = order_number.strip()
     if order_number.endswith('-R'):
@@ -543,6 +557,11 @@ def process_report_delays():
                     errors.append(f"送信上限（{MAX_SENDS_PER_RUN}通）に達したため停止")
                     aborted = True
                     break
+
+                if is_excluded_order(order_number):
+                    print("  → 除外指定の注文 → 何もせずスキップ")
+                    skipped += 1
+                    continue
 
                 shop_config = get_shop_config(shop_name)
                 if shop_config is None:

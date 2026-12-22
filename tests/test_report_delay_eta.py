@@ -36,6 +36,12 @@ class BareDateEtaTest(unittest.TestCase):
             for text, want in cases.items():
                 self.assertEqual(rd.parse_eta(text), want, text)
 
+    def test_excluded_order(self):
+        with patch.object(rd, "EXCLUDED_ORDER_HASHES",
+                          {rd.hashlib.sha256(b"000000-20260101-0000000000").hexdigest()}):
+            self.assertTrue(rd.is_excluded_order(" 000000-20260101-0000000000 "))
+            self.assertFalse(rd.is_excluded_order("000000-20260101-0000000001"))
+
     def test_empty(self):
         self.assertIsNone(rd.parse_eta(""))
 

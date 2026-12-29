@@ -63,6 +63,14 @@
 
 進捗・実行ステータスは `status_sheet.py` を通じてGoogle SheetsのStatusタブにまとめて記録されます。
 
+#### HOLD一覧への注文追記
+
+Actionsの「HOLD一覧 楽天・Yahooの未登録注文」から **Run workflow** を選びます。既定のまま実行すると、楽天・Yahooの「Alt Offer / Awaiting Customer Response」をHOLD一覧と照合し、候補の件数と連絡日をログに表示します。未登録が0件の場合は、登録済みの注文を読み取ってメールの取得を確認します。`write` をオンにした実行だけが追記します。
+
+受注番号・注文詳細の内部ID・ケースIDで登録済みの注文を除きます。注文詳細の `Emails` に欠品・代替品・入荷案内の記録があれば「連絡した日」「連絡方法」に入れます。送信日が複数ある場合は日付順で1日1行にまとめます。日付が分からない場合は空欄にします。
+
+既存の社内システム用SecretsとGoogleサービスアカウントを使います。対象シートのIDは `HOLD_SPREADSHEET_ID` に設定します。サービスアカウントには、確認のみならHOLD一覧の閲覧権限、実際に追記する場合は編集権限が必要です。`GOOGLE_CREDENTIALS` を優先し、未設定なら `GOOGLE_CREDENTIALS_JSON` を使います。
+
 ### ショッピングレポート自動処理（`shopping_report_process.py`）
 
 Chatworkに投稿される「[End Shopping Report]」を自動で読み取り、対応する社内システムのPO（発注）を更新します。

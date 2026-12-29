@@ -1,0 +1,46 @@
+name: HOLD一覧 楽天・Yahooの未登録注文
+
+on:
+  workflow_dispatch:
+    inputs:
+      write:
+        description: '実際にシートへ追記する（オフなら確認のみ）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hold-orders-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: PythonとChromiumの依存関係をインストール
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: 未登録のHOLD注文を確認
+        env:
+          APP_DOMAIN: ${{ secrets.APP_DOMAIN }}
+          LOGIN_ID_1: ${{ secrets.LOGIN_ID_1 }}
+          LOGIN_PASS_1: ${{ secrets.LOGIN_PASS_1 }}
+          LOGIN_ID_2: ${{ secrets.LOGIN_ID_2 }}
+          LOGIN_PASS_2: ${{ secrets.LOGIN_PASS_2 }}
+          GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS || secrets.GOOGLE_CREDENTIALS_JSON }}
+          HOLD_SPREADSHEET_ID: ${{ secrets.HOLD_SPREADSHEET_ID }}
+          WRITE_HOLD_ROWS: ${{ inputs.write }}
+        run: |
+          if [[ "$WRITE_HOLD_ROWS" == 'true' ]]; then
+            python -u hold_orders_sync.py --write
+          else
+            python -u hold_orders_sync.py
+          fi

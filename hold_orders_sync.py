@@ -68,6 +68,7 @@ def fetch_cases(page, base_url, channel):
     cases = []
     total = None
     visited = set()
+    searched = False
     while url:
         if url in visited:
             raise SyncError("CaseOrders pagination repeated a page")
@@ -80,20 +81,33 @@ def fetch_cases(page, base_url, channel):
                 raise SyncError(f"CaseOrders filter mismatch: {field}")
 
         table = table_by_headers(page, "Order Number", "Case Type", "Product")
-        records = page.get_by_text(re.compile(r"Showing .* records out of .* total"))
-        count_text = records.inner_text() if records.count() == 1 else ""
-        count = re.search(r"Showing ([\d,]+) records out of ([\d,]+) total", count_text)
-        if not count:
-            raise SyncError("CaseOrders result count could not be verified")
-        page_count, result_total = (int(value.replace(",", "")) for value in count.groups())
-        if total is not None and result_total != total:
-            raise SyncError("CaseOrders results changed during pagination")
-        total = result_total
-
-        details = table.locator('a[href*="/case-orders/cs-view/"]') if total else None
-        if (details.count() if details else 0) != page_count:
-            raise SyncError("CaseOrders row count does not match the list")
-        for detail in details.all() if details else ():
+        details = table.locator('a[href*="/case-orders/cs-view/"]').all()
+        body = page.locator("body").inner_text()
+        count = re.search(r"Showing\s+([\d,]+)\s+records?\s+out\s+of\s+([\d,]+)\s+total", body, re.I)
+        if not details and not cases and not searched:
+            # Some sessions only populate results after submitting the visible search form.
+            search = page.get_by_role("button", name="SEARCH", exact=True)
+            if search.count() == 1:
+                print(f"{CHANNELS[channel]}: 検索フォームを再実行")
+                search.click()
+                page.wait_for_load_state("domcontentloaded")
+                url = page.url
+                visited.clear()
+                searched = True
+                continue
+        if count:
+            page_count, result_total = (int(value.replace(",", "")) for value in count.groups())
+            if total is not None and result_total != total:
+                raise SyncError("CaseOrders results changed during pagination")
+            total = result_total
+            if len(details) != page_count:
+                raise SyncError("CaseOrders row count does not match the list")
+        elif not details:
+            empty = re.search(r"\b(?:no (?:matching )?(?:records|results)(?: found)?|0 (?:records|results))\b", body, re.I)
+            if not empty or cases:
+                raise SyncError(f"CaseOrders result count could not be verified ({CHANNELS[channel]}, tables: {table.count()})")
+            total = 0
+        for detail in details:
             row = detail.locator("xpath=ancestor::tr[1]")
             cells = row.locator("td").all_inner_texts()
             order_link = row.locator('a[href*="/sales/view/"]')
@@ -118,7 +132,8 @@ def fetch_cases(page, base_url, channel):
         if url and (urlsplit(url).netloc != urlsplit(base_url).netloc
                     or urlsplit(url).path != "/case-orders/cs-index"):
             raise SyncError("Unexpected next page URL")
-    if len(cases) != total or len({case["case_id"] for case in cases}) != total:
+    if ((total is not None and len(cases) != total)
+            or len({case["case_id"] for case in cases}) != len(cases)):
         raise SyncError("CaseOrders results were incomplete")
     return cases
 

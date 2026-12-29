@@ -1,6 +1,9 @@
 name: HOLD一覧 楽天・Yahooの未登録注文
 
 on:
+  schedule:
+    - cron: '0 16 * * *'
+      timezone: 'America/Los_Angeles'
   workflow_dispatch:
     inputs:
       write:
@@ -37,7 +40,7 @@ jobs:
           LOGIN_PASS_2: ${{ secrets.LOGIN_PASS_2 }}
           GOOGLE_CREDENTIALS: ${{ secrets.GOOGLE_CREDENTIALS || secrets.GOOGLE_CREDENTIALS_JSON }}
           HOLD_SPREADSHEET_ID: ${{ secrets.HOLD_SPREADSHEET_ID }}
-          WRITE_HOLD_ROWS: ${{ inputs.write }}
+          WRITE_HOLD_ROWS: ${{ github.event_name == 'schedule' || inputs.write }}
         run: |
           if [[ "$WRITE_HOLD_ROWS" == 'true' ]]; then
             python -u hold_orders_sync.py --write
